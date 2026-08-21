@@ -131,6 +131,12 @@ podman build -f build/Dockerfile.web -t web:offline .
 
 二十一個真的踩過、每個都會讓你多花半天的坑（rootless Harbor、JCasC、`--showlog` 假綠、toolkit 的 registry 啟發式、SCC…），整理在 [docs/pitfalls.md](docs/pitfalls.md)。
 
+## 延伸閱讀
+
+- [tkn pipeline start --showlog 會讓 Jenkins 永遠綠](https://ryangtr.github.io/2026/08/tkn-showlog-false-green/)
+- [OpenShift 上的 Tekton buildah 不需要 privileged：SCC、SETFCAP 與 vfs](https://ryangtr.github.io/2026/08/buildah-without-privileged-on-openshift/)
+- [用 CRC 在筆電上重現一條企業 OpenShift 交付鏈](https://ryangtr.github.io/2026/08/ocp-pipeline-lab-tour/)
+
 ## 授權
 
 MIT（見 [LICENSE](LICENSE)）。Tekton task 改自 IBM Cloud-Native Toolkit（Apache-2.0）、Harbor installer 檔案來自 goharbor（Apache-2.0），詳見 [NOTICE](NOTICE)。
