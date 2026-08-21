@@ -44,7 +44,10 @@
 
 ## 快速開始
 
+完整步驟與時間預估在 [QUICKSTART.md](QUICKSTART.md)（有 CRC 的人 15 分鐘內看到 12/12）。
+
 ```bash
+make preflight                  # 前置檢查：缺什麼、怎麼補
 cp lab.env.example lab.env      # 看一眼，通常不用改
 make up                         # = scripts/gitea-up.sh → harbor-up.sh → ocp-setup.sh → jenkins-up.sh → check.sh
 make build                      # 從 Jenkins 觸發一次（punch_no 預設 CRQ000000000100）
@@ -88,9 +91,10 @@ Jenkins  node_build_pipeline（驗 ^CRQ[0-9]{12}$ → tkn pipeline start node-pi
 ## 目錄
 
 ```
+QUICKSTART.md        從零到第一條綠的 pipeline，每步預估時間
 lab.env.example      所有可調的值（IP、port、帳密、namespace）；複製成 lab.env
 Makefile             入口總表（make help）
-scripts/             gitea-up / harbor-up / ocp-setup / jenkins-up / run-build / promote / check / render
+scripts/             preflight / crc-pipelines / gitea-up / harbor-up / ocp-setup / jenkins-up / run-build / promote / check / render
 tekton/
   node-pipeline.yaml        pipeline（gate + 11 task）
   node-pipelinerun.yaml     手動跑一次的範本
@@ -125,7 +129,7 @@ podman build -f build/Dockerfile.web -t web:offline .
 
 ## 踩過的坑
 
-十二個真的踩過、每個都會讓你多花半天的坑（rootless Harbor、JCasC、`--showlog` 假綠、toolkit 的 registry 啟發式、SCC…），整理在 [docs/pitfalls.md](docs/pitfalls.md)。
+二十一個真的踩過、每個都會讓你多花半天的坑（rootless Harbor、JCasC、`--showlog` 假綠、toolkit 的 registry 啟發式、SCC…），整理在 [docs/pitfalls.md](docs/pitfalls.md)。
 
 ## 授權
 
