@@ -1,0 +1,6 @@
+apiVersion: v2
+name: demo-node
+description: "demo-node, IBM toolkit layout (chart/<app-name>)"
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

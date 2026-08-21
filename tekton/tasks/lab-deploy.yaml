@@ -1,0 +1,93 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: lab-deploy
+  annotations:
+    lab-shim/source: ibm-garage-tekton-tasks v2.7.7 4-deploy.yaml
+    lab-shim/note: lab 用 shim：上游 task + 參考環境截圖裡多出的參數（no-op）＋ lab-workspace
+spec:
+  params:
+  - name: git-url
+  - name: git-revision
+    default: master
+  - name: source-dir
+    default: /source
+  - name: image-server
+    default: ''
+  - name: image-namespace
+    default: ''
+  - name: image-repository
+    default: ''
+  - name: image-tag
+    default: ''
+  - name: app-namespace
+    default: ''
+  - name: app-name
+    default: ''
+  - name: deploy-ingress-type
+    default: route
+  - name: tools-image
+    default: quay.io/ibmgaragecloud/ibmcloud-dev:v2.0.4
+  - name: app-source-folder
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  - name: is-image
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  - name: is-configmap
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  results:
+  - name: service-port
+  - name: resource-type
+  volumes:
+  - name: source
+    emptyDir: {}
+  stepTemplate:
+    volumeMounts:
+    - name: source
+      mountPath: $(params.source-dir)
+  steps:
+  - name: git-clone
+    image: quay.io/ibmgaragecloud/alpine-git
+    env:
+    - name: GIT_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: git-credentials
+          key: password
+          optional: true
+    - name: GIT_USERNAME
+      valueFrom:
+        secretKeyRef:
+          name: git-credentials
+          key: username
+          optional: true
+    script: "set +x\nif [[ -n \"${GIT_USERNAME}\" ]] && [[ -n \"${GIT_PASSWORD}\" ]]; then\n    git clone \"$(echo $(params.git-url) | awk -F '://' '{print $1}')://${GIT_USERNAME}:${GIT_PASSWORD}@$(echo $(params.git-url) | awk -F '://' '{print $2}')\" $(params.source-dir)\nelse\n    set -x\n    git clone $(params.git-url) $(params.source-dir)\nfi\nset -x\ncd $(params.source-dir)\ngit checkout $(params.git-revision)\n"
+  - name: deploy
+    image: $(params.tools-image)
+    workingDir: $(params.source-dir)
+    env:
+    - name: TLS_SECRET_NAME
+      valueFrom:
+        configMapKeyRef:
+          name: ibmcloud-config
+          key: TLS_SECRET_NAME
+          optional: true
+    - name: INGRESS_SUBDOMAIN
+      valueFrom:
+        configMapKeyRef:
+          name: ibmcloud-config
+          key: INGRESS_SUBDOMAIN
+          optional: true
+    script: "#!/usr/bin/env bash\nset -ex\nGIT_URL=\"$(params.git-url)\"\nGIT_REVISION=\"$(params.git-revision)\"\nAPP_NAMESPACE=\"$(params.app-namespace)\"\nAPP_NAME=\"$(params.app-name)\"\nif [[ -z \"${APP_NAME}\" ]]; then\n  APP_NAME=\"$(params.image-repository)\"\nfi\nIMAGE_SERVER=\"$(params.image-server)\"\nIMAGE_NAMESPACE=\"$(params.image-namespace)\"\nIMAGE_REPOSITORY=\"$(params.image-repository)\"\nIMAGE_VERSION=\"$(params.image-tag)\"\nIMAGE_URL=\"${IMAGE_SERVER}/${IMAGE_NAMESPACE}/${IMAGE_REPOSITORY}\"\nINGRESS_TYPE=\"$(params.deploy-ingress-type)\"\nif [[ \"${INGRESS_TYPE}\" == \"route\" ]]; then\n  ROUTE_ENABLED=\"true\"\n  INGRESS_ENABLED=\"false\"\nelse\n  ROUTE_ENABLED=\"false\"\n  INGRESS_ENABLED=\"true\"\nfi\n\nCHART_ROOT=$(find . -name chart)\necho \"CHART_ROOT: $CHART_ROOT\"\n\nFILE_NUM=$(find $CHART_ROOT -name 'Chart*.yaml' |wc -l)\nif [[ \"${FILE_NUM}\" -gt 1 ]]; then\n  echo \"Error: Found >1 Chart*.yaml\"\n  exit 1\nfi\n\n# Make a copy to be able to edit the chart\n\
+      mkdir -p \"$(params.source-dir)/chart-temp\"\ncp -R \"$CHART_ROOT\" \"$(params.source-dir)/chart-temp/\"\nCHART_ROOT=\"$(params.source-dir)/chart-temp/chart\"\n\n\nCHART=$(find $CHART_ROOT -name 'Chart*.yaml')\necho \"CHART: $CHART\"\n\nCHART_NAME=$(cat $CHART | yq r - name)\necho \"CHART_NAME: $CHART_NAME\"\n\n# Update Chart name and version\nif [[ \"${CHART_NAME}\" != \"${APP_NAME}\" ]]; then\n  echo \"Renaming chart from ${CHART_NAME} to ${APP_NAME}\"\n  cp -R \"${CHART_ROOT}/${CHART_NAME}\" \"${CHART_ROOT}/${APP_NAME}\"\n  cat \"${CHART_ROOT}/${CHART_NAME}/Chart.yaml\" | \\\n      yq w - name \"${APP_NAME}\" | \\\n      yq w - version \"1.0.0-rc${IMAGE_VERSION}\" > \"${CHART_ROOT}/${APP_NAME}/Chart.yaml\"\nelse\n  echo \"Chart name and image name match: ${APP_NAME}\"\nfi\n\nCHART_PATH=\"${CHART_ROOT}/${APP_NAME}\"\n\nRELEASE_NAME=\"${APP_NAME}\"\necho \"RELEASE_NAME: $RELEASE_NAME\"\n\necho $(helm version)\n\necho \"CHECKING CHART (lint)\"\nhelm lint ${CHART_PATH}\n\nPREFIX=\"\"\
+      \nif [[ -f \"${CHART_PATH}/requirements.yaml\" ]] || grep -Eq \"^dependencies:\" \"${CHART_PATH}/Chart.yaml\"; then\n    DEPENDENCY_FILE=\"${CHART_PATH}/Chart.yaml\"\n    if [[ -f \"${CHART_PATH}/requirements.yaml\" ]]; then\n        DEPENDENCY_FILE=\"${CHART_PATH}/requirements.yaml\"\n    fi\n\n    PREFIX=\"$(yq r -j \"${DEPENDENCY_FILE}\" | jq -r '.dependencies | .[] | .alias // .name' | head -1).\"\nfi\n\n# Update helm chart with repository and tag values\ncat ${CHART_PATH}/values.yaml | \\\n    yq w - \"${PREFIX}nameOverride\" \"${APP_NAME}\" | \\\n    yq w - \"${PREFIX}fullnameOverride\" \"${APP_NAME}\" | \\\n    yq w - \"${PREFIX}vcsInfo.repoUrl\" \"${GIT_URL}\" | \\\n    yq w - \"${PREFIX}vcsInfo.branch\" \"${GIT_REVISION}\" | \\\n    yq w - \"${PREFIX}image.repository\" \"${IMAGE_URL}\" | \\\n    yq w - --style single \"${PREFIX}image.tag\" \"${IMAGE_VERSION}\" | \\\n    yq w - \"${PREFIX}ingress.enabled\" \"${INGRESS_ENABLED}\" | \\\n    yq w - \"${PREFIX}route.enabled\" \"\
+      ${ROUTE_ENABLED}\" > ./values.yaml.tmp\ncp ./values.yaml.tmp ${CHART_PATH}/values.yaml\ncat ${CHART_PATH}/values.yaml\n\nhelm dep update \"${CHART_PATH}\"\n\n# Using 'upgrade --install\" for rolling updates. Note that subsequent updates will occur in the same namespace the release is currently deployed in, ignoring the explicit--namespace argument\".\nhelm template ${RELEASE_NAME} ${CHART_PATH} \\\n    --namespace ${APP_NAMESPACE} \\\n    --set ${PREFIX}ingress.tlsSecretName=\"${TLS_SECRET_NAME}\" \\\n    --set ${PREFIX}ingress.subdomain=\"${INGRESS_SUBDOMAIN}\" > ./release.yaml\n\necho -e \"Generated release yaml for: ${APP_NAMESPACE}/${APP_NAME}\"\ncat ./release.yaml\n\necho -e \"Deploying into: ${APP_NAMESPACE}/${APP_NAME}\"\nkubectl apply -n ${APP_NAMESPACE} -f ./release.yaml --validate=false > results.out\ncat results.out\necho \"Waiting for rollout of ${APP_NAMESPACE}/${APP_NAME}\"\n\n\ncat results.out | \\\n  grep -E \"deployment|statefulset|integrationserver|queuemanager\"\
+      \ | \\\n  sed \"s/deployment.apps/deployment/g\" | \\\n  sed \"s/statefulset.apps/statefulset/g\" | \\\n  sed \"s/configured//g\" | \\\n  sed \"s/created//g\" | \\\n  sed \"s/unchanged//g\" | while read target; do\n  echo \"Waiting for rollout of ${target} in ${APP_NAMESPACE}\"\n  if [[ ${target} == *\"integrationserver\"* ]]; then\n    kubectl wait --timeout=-1s --for=condition=Ready ${target}\n  elif [[ ${target} == *\"queuemanager\"* ]]; then\n    until [[ \"$(kubectl get ${target} -o 'jsonpath={.status.phase}')\" = \"Running\" ]];\n    do\n    sleep 5\n    echo \"Waiting for Queuemanager to be ready.\"\n    done\n  else\n    kubectl rollout status -n ${APP_NAMESPACE} ${target}\n    SERVICE_PORT=$(kubectl get svc \"${APP_NAME}\" -n \"${APP_NAMESPACE}\" -o jsonpath=\"{.spec.ports[?(@.name == 'http')].port}\")\n    echo -n \"${SERVICE_PORT}\" | tee $(results.service-port.path)\n  fi\n  echo -n \"${target}\" | cut -f1 -d / | tee $(results.resource-type.path)\ndone\n"
+  workspaces:
+  - name: lab-workspace
+    optional: true

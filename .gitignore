@@ -1,0 +1,14 @@
+# 本機設定與產物，不進 git
+lab.env
+rendered/
+.secrets/
+vendor/
+sbom/*.json
+node_modules/
+__pycache__/
+*.pyc
+
+# Harbor：prepare 產生（含 secret）；harbor.yml 由 harbor.lab.yml 渲染
+platform/harbor/common/
+platform/harbor/docker-compose.yml
+platform/harbor/harbor.yml

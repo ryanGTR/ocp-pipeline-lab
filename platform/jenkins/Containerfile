@@ -1,0 +1,17 @@
+FROM docker.io/jenkins/jenkins:lts-jdk21
+# Jenkins 在這個 lab 的角色：人工入口（tkn pipeline start）＋權限代理（oc scale）。
+# oc / tkn 不進 git，建 image 時下載；版本對齊 lab 用的 CRC（4.22）與 tkn。
+ARG OC_VERSION=4.22.7
+ARG TKN_VERSION=0.46.0
+USER root
+RUN curl -fsSL "https://mirror.openshift.com/pub/openshift-v4/clients/ocp/${OC_VERSION}/openshift-client-linux.tar.gz" \
+      | tar -xz -C /usr/local/bin oc kubectl \
+ && curl -fsSL "https://github.com/tektoncd/cli/releases/download/v${TKN_VERSION}/tkn_${TKN_VERSION}_Linux_x86_64.tar.gz" \
+      | tar -xz -C /usr/local/bin tkn \
+ && chmod 755 /usr/local/bin/oc /usr/local/bin/kubectl /usr/local/bin/tkn
+USER jenkins
+ENV JAVA_OPTS="-Djenkins.install.runSetupWizard=false"
+ENV CASC_JENKINS_CONFIG=/var/jenkins_home/casc.yaml
+RUN jenkins-plugin-cli --plugins \
+    configuration-as-code:latest workflow-aggregator:latest git:latest \
+    credentials-binding:latest job-dsl:latest

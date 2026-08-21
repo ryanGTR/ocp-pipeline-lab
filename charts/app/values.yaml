@@ -1,0 +1,9 @@
+api:
+  image: { repository: "", digest: "" }
+web:
+  image: { repository: "", digest: "" }
+gitSha: unknown
+host: ""
+appConfig:
+  banner: "default"
+  featureColor: "gray"

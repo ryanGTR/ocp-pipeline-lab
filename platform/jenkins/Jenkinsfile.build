@@ -1,0 +1,19 @@
+pipeline {
+  agent any
+  environment { KUBECONFIG = '/var/jenkins_home/kubeconfig' }
+  stages {
+    stage('Validate punch_no') {
+      steps {
+        sh 'echo "$punch_no" | grep -Eq "^CRQ[0-9]{12}$" || { echo "punch_no 格式錯：要 CRQ+12 碼"; exit 1; }'
+      }
+    }
+    stage('Trigger Tekton') {
+      steps {
+        // 照參考環境 trigger-pipeline.txt：tkn pipeline start … -s pipeline --showlog
+        // 坑：--showlog 不會把 PipelineRun 失敗變成非零 exit code，要自己查狀態，否則 Jenkins 永遠綠
+        sh 'tkn pipeline start node-pipeline -n tpipeline -s pipeline --showlog --use-param-defaults -p scan-image=true -p lint-dockerfile=true -p git-url=$csp_git -p git-revision=$git_revision -p punch-no=$punch_no -p app-name=$service_choice -p app-namespace=$service_choice-dev -p image-namespace=demo -p app-source-folder=. -p DOCKERFILE=./Dockerfile -p CONTEXT=. -w name=lab-workspace,volumeClaimTemplateFile=/var/jenkins_home/casc/workspace-template.yaml 2>&1 | tee tkn.log'
+        sh 'PR=$(sed -n "s/^PipelineRun started: //p" tkn.log | head -1); echo "PipelineRun=$PR"; ST=$(oc get pr "$PR" -n tpipeline -o jsonpath="{.status.conditions[0].status}/{.status.conditions[0].reason}"); echo "status=$ST"; case "$ST" in True/*) ;; *) echo "PipelineRun 未成功"; exit 1;; esac'
+      }
+    }
+  }
+}

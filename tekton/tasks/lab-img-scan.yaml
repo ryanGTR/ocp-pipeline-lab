@@ -1,0 +1,129 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: lab-img-scan
+  annotations:
+    lab-shim/source: ibm-garage-tekton-tasks v2.7.7 9-img-scan.yaml
+    lab-shim/note: lab 用 shim：上游 task + 參考環境截圖裡多出的參數（no-op）＋ lab-workspace
+    lab-shim/unprivileged: skopeo needs no privileged; removed
+    lab-shim/http-registry: 'lab Harbor over HTTP: buildah login/skopeo need --tls-verify=false (upstream only passes TLSVERIFY to bud/push)'
+    lab-shim/port-heuristic: upstream skips creds when registry host has a port (assumes internal registry); removed for lab Harbor :8088
+spec:
+  params:
+  - name: GIT_URL
+    default: ''
+    description: URL of git repo, if provided it allows .trivyignore to be used from project source when running scan
+    type: string
+  - name: GIT_REVISION
+    default: master
+    type: string
+  - default: /source
+    name: source-dir
+    type: string
+  - name: image-url
+    description: The location of image to scan on IBM Container Registry <server>/<namespace>/<repository>:<tag>
+  - name: scan-trivy
+    description: Flag indicating that a scan should be performed with Trivy
+    default: 'false'
+  - name: trivy-ignoreUnfixed
+    description: Flag indicating that Trivy scans should ignore unfixed vulnerabilities
+    default: 'true'
+  - name: scan-ibm
+    description: Flag indicating that a scan should be performed with IBM VA
+    default: 'false'
+  - name: SKOPEO_IMAGE
+    default: quay.io/containers/skopeo:v1.1.0
+  - name: IMAGE_FROM_TLS_VERIFY
+    default: 'false'
+  - name: TRIVY_IMAGE
+    default: quay.io/ibmgaragecloud/aquasec-trivy
+  - name: tools-image
+    default: quay.io/ibmgaragecloud/ibmcloud-dev:v2.0.4
+  - name: is-image
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  - name: is-configmap
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  volumes:
+  - name: oci-image
+    emptyDir: {}
+  - name: source
+    emptyDir: {}
+  stepTemplate:
+    name: ''
+    resources: {}
+    volumeMounts:
+    - mountPath: $(params.source-dir)
+      name: source
+  steps:
+  - name: git-clone
+    image: quay.io/ibmgaragecloud/alpine-git
+    env:
+    - name: GIT_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          key: password
+          name: git-credentials
+          optional: true
+    - name: GIT_USERNAME
+      valueFrom:
+        secretKeyRef:
+          key: username
+          name: git-credentials
+          optional: true
+    resources: {}
+    script: "set +x\n\nif [ -z $(params.GIT_URL) ]; then\n    echo \"No git URL provided, skipping clone\"\n    exit 0\nfi\n\nif [[ -n \"${GIT_USERNAME}\" ]] && [[ -n \"${GIT_PASSWORD}\" ]]; then\n    git clone \"$(echo $(params.GIT_URL) | awk -F '://' '{print $1}')://${GIT_USERNAME}:${GIT_PASSWORD}@$(echo $(params.GIT_URL) | awk -F '://' '{print $2}')\" $(params.source-dir)\nelse\n    set -x\n    git clone $(params.GIT_URL) $(params.source-dir)\nfi\nset -x\ncd $(params.source-dir)\ngit checkout $(params.GIT_REVISION)\n"
+  - name: trivy-pull
+    image: $(params.SKOPEO_IMAGE)
+    env:
+    - name: REGISTRY_USER
+      valueFrom:
+        secretKeyRef:
+          name: registry-access
+          key: REGISTRY_USER
+          optional: true
+    - name: REGISTRY_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: registry-access
+          key: REGISTRY_PASSWORD
+          optional: true
+    volumeMounts:
+    - mountPath: /var/oci
+      name: oci-image
+    workingDir: $(params.source-dir)
+    script: "set -ex\nPERFORM_SCAN=\"$(params.scan-trivy)\"\nif [[ \"${PERFORM_SCAN}\" == \"false\" ]] || [[ -z \"${PERFORM_SCAN}\" ]]; then\n  echo \"User selected to skip scanning. Skipping Trivy scan.\"\n  exit 0\nfi\nIMAGE_FROM=$(params.image-url)\nREGISTRY_SERVER_FROM=$(echo \"${IMAGE_FROM}\" | awk -F / '{print $1}')\nIMAGE_TO=\"oci:/var/oci/image\"\nIMAGE_FROM_TLS_VERIFY=$(params.IMAGE_FROM_TLS_VERIFY)\necho \"Tagging ${IMAGE_FROM} as ${IMAGE_TO}\"\nset +x\nif [[ -n \"${REGISTRY_USER}\" ]] && [[ -n \"${REGISTRY_PASSWORD}\" ]] && [[ \"${REGISTRY_SERVER_FROM}\" != \"image-registry.openshift-image-registry.svc:5000\" ]]; then\n  IMAGE_FROM_CREDS=\"--src-creds ${REGISTRY_USER}:${REGISTRY_PASSWORD}\"\nfi\nset -x\nif [ \"${REGISTRY_SERVER_FROM}\" =~ \":\" ]; then\n  IMAGE_FROM_TLS_VERIFY=\"false\"\nfi\necho \"skopeo copy ${REGISTRY_USER:+--src-creds ${REGISTRY_USER}:${REGISTRY_PASSWORD} --dest-creds ${REGISTRY_USER}:${REGISTRY_PASSWORD}} --src-creds=xxxx --src-tls-verify=${IMAGE_FROM_TLS_VERIFY}\
+      \ docker://${IMAGE_FROM} ${IMAGE_TO}\"\nset +x\nskopeo copy ${REGISTRY_USER:+--src-creds ${REGISTRY_USER}:${REGISTRY_PASSWORD} --dest-creds ${REGISTRY_USER}:${REGISTRY_PASSWORD}} ${IMAGE_FROM_CREDS} --src-tls-verify=${IMAGE_FROM_TLS_VERIFY} docker://${IMAGE_FROM} ${IMAGE_TO}\n"
+  - name: trivy-scan
+    image: $(params.TRIVY_IMAGE)
+    volumeMounts:
+    - mountPath: /var/oci
+      name: oci-image
+    workingDir: $(params.source-dir)
+    script: "set -ex\nPERFORM_SCAN=\"$(params.scan-trivy)\"\nif [[ \"${PERFORM_SCAN}\" == \"false\" ]] || [[ -z \"${PERFORM_SCAN}\" ]]; then\n  echo \"User selected to skip scanning. Skipping Trivy scan.\"\n  exit 0\nfi\nPATH_TO_IMAGE=\"/var/oci/image\"\necho -e \"Trivy Security Scan image in registry\"\ntrivy image --exit-code 0 --input ${PATH_TO_IMAGE}\nTRIVY_IGNORE_UNFIXED=\"$(params.trivy-ignoreUnfixed)\" trivy image --exit-code 1 --severity CRITICAL --input ${PATH_TO_IMAGE}\nmy_exit_code=$?\necho \"Scan exit code :--- $my_exit_code\"\nif [ ${my_exit_code} == 1 ]; then\n    echo \"Trivy scanning completed. CRITICAL Vulnerabilities found.\"\n    exit 1\nelse\n  echo \"Trivy scanning completed. CRITICAL vulnerabilities not found.\"\nfi\n"
+  - name: ibm-scan
+    image: $(params.tools-image)
+    env:
+    - name: HOME
+      value: /home/devops
+    - name: IBM_CLOUD_APIKEY
+      valueFrom:
+        secretKeyRef:
+          key: APIKEY
+          name: ibmcloud-apikey
+          optional: true
+    - name: IBM_CLOUD_REGION
+      valueFrom:
+        configMapKeyRef:
+          name: ibmcloud-config
+          key: REGION
+          optional: true
+    script: "#!/usr/bin/env bash\nset -ex\nPERFORM_SCAN=\"$(params.scan-ibm)\"\nif [[ \"${PERFORM_SCAN}\" == \"false\" ]] || [[ -z \"${PERFORM_SCAN}\" ]]; then\n  echo \"User selected to skip scanning. Skipping Vulnerability Advisor validation.\"\n  exit 0\nfi\n\nIMAGE_URL=$(params.image-url)\nREGISTRY_SERVER=$(echo $(params.image-url) | awk -F / '{print $1}')\n\n\n\nif [[ ! \"${REGISTRY_SERVER}\" =~ icr.io ]]; then\n  echo \"The image is not stored in the IBM Cloud Image Registry. Skipping Vulnerability Advisor validation\"\n  exit 0\nfi\n\n\necho -e \"VA Security Scan image in registry\"\n\necho \"Registry URL: ${REGISTRY_SERVER}\"\n\nset +x\nibmcloud login --apikey ${IBM_CLOUD_APIKEY} -r ${IBM_CLOUD_REGION}\nibmcloud target -r ${IBM_CLOUD_REGION}\nset -x\nibmcloud cr namespace-list\n\necho \"Getting the VA status of ${IMAGE_URL}\"\n\nset +e\nibmcloud cr va ${IMAGE_URL} --output json | grep -i \"Try again later\"\nretry=$?\nwhile [ $retry -eq 0 ]; do\n  sleep 30\n  echo \"Trying again\
+      \ to see if scan is done\"\n  ibmcloud cr va ${IMAGE_URL} --output json | grep -i \"Try again later\"\n  retry=$?\ndone\nset -e\nibmcloud cr va ${IMAGE_URL} --output json\necho \"Saving results to va-result.json\"\nibmcloud cr va ${IMAGE_URL} --output json > va-result.json\nVA_STATUS=$(cat va-result.json | jq -r '.[].status')\n\necho \"VA scan status: ${VA_STATUS}\"\n\nif [[ \"${VA_STATUS}\" == \"OK\" ]]; then\n  echo \"VA - No Issues in the image\"\n  exit 0\nelif [[ $(cat va-result.json | jq -r '.[].vulnerabilities | length') -gt 0 ]]; then\n  echo \"VA Failure: $(cat va-result.json | jq -r '.[].vulnerabilities | length') vulnerabilities found in the image\"\n  cat va-result.json | jq -r '.[].vulnerabilities'\n  exit 1\nelif [[ $(cat va-result.json | jq -r '.[].configuration_issues | length') -gt 0 ]]; then\n  echo \"VA Warning - $(cat va-result.json | jq -r '.[].configuration_issues | length') configuration issues found in the image\"\n  cat va-result.json | jq -r '.[].configuration_issues'\n\
+      \  exit 0\nelse\n  echo \"VA Warning: non-OK status from Vulnerability Advisor ${VA_STATUS}\"\n  cat va-result.json | jq -r '.[]'\nfi\n"
+  workspaces:
+  - name: lab-workspace
+    optional: true

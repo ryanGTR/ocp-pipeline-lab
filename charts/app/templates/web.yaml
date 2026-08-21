@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: web } }
+  template:
+    metadata:
+      labels: { app: web }
+      annotations:
+        app.commit: "{{ .Values.gitSha }}"
+        # config 改了 → checksum 變 → pod 自動 rollout（否則改 ConfigMap 不會重啟）
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      containers:
+        - name: web
+          image: "{{ .Values.web.image.repository }}@{{ .Values.web.image.digest }}"
+          ports: [{ containerPort: 8080 }]
+          envFrom:
+            - configMapRef: { name: app-config }
+          env:
+            - { name: GIT_SHA,  value: "{{ .Values.gitSha }}" }
+            - { name: API_URL,  value: "http://api:8000" }
+            # Secret 不進 git：cluster 上先建好，chart 只引用名字
+            - name: API_TOKEN
+              valueFrom:
+                secretKeyRef: { name: demo-app-secret, key: API_TOKEN, optional: true }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits:   { cpu: 500m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector: { app: web }
+  ports: [{ port: 8080, targetPort: 8080 }]

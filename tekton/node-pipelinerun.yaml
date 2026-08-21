@@ -1,0 +1,25 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: node-pipeline-run-
+  namespace: tpipeline
+spec:
+  pipelineRef: { name: node-pipeline }
+  taskRunTemplate: { serviceAccountName: pipeline }
+  timeouts: { pipeline: 40m }
+  params:
+    - { name: git-url, value: http://__GITEA_HOST__/__GITEA_USER__/demo-node.git }
+    - { name: git-revision, value: main }
+    - { name: punch-no, value: CRQ000000000100 }
+    - { name: app-name, value: demo-node }
+    - { name: app-namespace, value: demo-node-dev }
+    - { name: image-namespace, value: demo }
+    - { name: app-source-folder, value: . }
+    - { name: DOCKERFILE, value: ./Dockerfile }
+    - { name: CONTEXT, value: . }
+  workspaces:
+    - name: lab-workspace
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources: { requests: { storage: 1Gi } }

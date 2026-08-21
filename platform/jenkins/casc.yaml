@@ -1,0 +1,68 @@
+jenkins:
+  systemMessage: lab Jenkins — 參考環境角色：人工入口（tkn pipeline start）＋ 權限代理（oc scale）
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+      - id: admin
+        password: __JENKINS_ADMIN_PASSWORD__
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: true
+jobs:
+- script: |
+    pipelineJob('node_build_pipeline') {
+      description('照參考環境的 build job：帶參數建置 → tkn pipeline start node-pipeline')
+      parameters {
+        choiceParam('service_choice', ['demo-node'], '選服務（= app-name）')
+        stringParam('csp_git', 'http://__GITEA_HOST__/__GITEA_USER__/demo-node.git', 'GitLab/Gitea repo')
+        stringParam('git_revision', 'main', 'Git Branch')
+        stringParam('punch_no', 'CRQ000000000100', 'length: CRQ+12 Digit  e.g. CRQ000000000100')
+      }
+      definition { cps { sandbox(true); script('''
+    pipeline {
+      agent any
+      environment { KUBECONFIG = '/var/jenkins_home/kubeconfig' }
+      stages {
+        stage('Validate punch_no') {
+          steps {
+            sh 'echo "$punch_no" | grep -Eq "^CRQ[0-9]{12}$" || { echo "punch_no 格式錯：要 CRQ+12 碼"; exit 1; }'
+          }
+        }
+        stage('Trigger Tekton') {
+          steps {
+            // 照參考環境 trigger-pipeline.txt：tkn pipeline start … -s pipeline --showlog
+            // 坑：--showlog 不會把 PipelineRun 失敗變成非零 exit code，要自己查狀態，否則 Jenkins 永遠綠
+            sh 'tkn pipeline start node-pipeline -n tpipeline -s pipeline --showlog --use-param-defaults -p scan-image=true -p lint-dockerfile=true -p git-url=$csp_git -p git-revision=$git_revision -p punch-no=$punch_no -p app-name=$service_choice -p app-namespace=$service_choice-dev -p image-namespace=demo -p app-source-folder=. -p DOCKERFILE=./Dockerfile -p CONTEXT=. -w name=lab-workspace,volumeClaimTemplateFile=/var/jenkins_home/casc/workspace-template.yaml 2>&1 | tee tkn.log'
+            sh 'PR=$(sed -n "s/^PipelineRun started: //p" tkn.log | head -1); echo "PipelineRun=$PR"; ST=$(oc get pr "$PR" -n tpipeline -o jsonpath="{.status.conditions[0].status}/{.status.conditions[0].reason}"); echo "status=$ST"; case "$ST" in True/*) ;; *) echo "PipelineRun 未成功"; exit 1;; esac'
+          }
+        }
+      }
+    }
+    ''') } }
+    }
+- script: |
+    pipelineJob('scale_deployment') {
+      description('照參考環境：開發者沒 scale 權限，透過 Jenkins 的 SA 代做 oc scale')
+      parameters {
+        stringParam('project', 'demo-node-dev', 'namespace')
+        stringParam('service', 'demo-node', 'deployment 名')
+        stringParam('replica', '2', '副本數')
+      }
+      definition { cps { sandbox(true); script('''
+    pipeline {
+      agent any
+      environment { KUBECONFIG = '/var/jenkins_home/kubeconfig' }
+      stages {
+        stage('Scale Deployment Replica') {
+          steps {
+            // 照參考環境：sh "oc scale --replicas=$replica deployment/$service -n $project"
+            sh 'oc scale --replicas=$replica deployment/$service -n $project'
+            sh 'oc get deployment/$service -n $project -o jsonpath="{.spec.replicas}"; echo'
+          }
+        }
+      }
+    }
+
+    ''') } }
+    }

@@ -1,0 +1,99 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: lab-img-release
+  annotations:
+    lab-shim/source: ibm-garage-tekton-tasks v2.7.7 8-image-release.yaml
+    lab-shim/note: lab 用 shim：上游 task + 參考環境截圖裡多出的參數（no-op）＋ lab-workspace
+    lab-shim/unprivileged: skopeo needs no privileged; removed
+    lab-shim/http-registry: 'lab Harbor over HTTP: buildah login/skopeo need --tls-verify=false (upstream only passes TLSVERIFY to bud/push)'
+    lab-shim/port-heuristic: upstream skips creds when registry host has a port (assumes internal registry); removed for lab Harbor :8088
+spec:
+  params:
+  - name: image-from
+    default: ''
+  - name: image-to
+    default: ''
+  - name: SKOPEO_IMAGE
+    default: quay.io/containers/skopeo:v1.1.0
+  - name: IMAGE_FROM_TLS_VERIFY
+    default: 'true'
+  - name: IMAGE_TO_TLS_VERIFY
+    default: 'true'
+  - name: is-image
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  - name: is-configmap
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  - name: addition-deploy
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  - name: image-to-addition
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  results:
+  - name: image-url
+    description: The url of the image to be pushed
+  volumes:
+  - name: varlibcontainers
+    emptyDir: {}
+  steps:
+  - name: image-tag
+    image: $(params.SKOPEO_IMAGE)
+    env:
+    - name: REGISTRY_USER
+      valueFrom:
+        secretKeyRef:
+          name: registry-access
+          key: REGISTRY_USER
+          optional: true
+    - name: REGISTRY_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: registry-access
+          key: REGISTRY_PASSWORD
+          optional: true
+    - name: VAULT_INSTANCE_ID
+      valueFrom:
+        secretKeyRef:
+          name: portieris-keys
+          key: vault-instance-id
+          optional: true
+    - name: VAULT_KEY_ID
+      valueFrom:
+        secretKeyRef:
+          name: portieris-keys
+          key: vault-key-id
+          optional: true
+    - name: VAULT_URL
+      valueFrom:
+        secretKeyRef:
+          name: portieris-keys
+          key: vault-url
+          optional: true
+    - name: SIGNATURE_FINGERPRINT
+      valueFrom:
+        secretKeyRef:
+          name: portieris-keys
+          key: portieris-signature-fingerprint
+          optional: true
+    - name: IBM_CLOUD_APIKEY
+      valueFrom:
+        secretKeyRef:
+          key: APIKEY
+          name: ibmcloud-apikey
+          optional: true
+    volumeMounts:
+    - mountPath: /var/lib/containers
+      name: varlibcontainers
+    script: "IMAGE_FROM=\"$(params.image-from)\"\nREGISTRY_SERVER_FROM=$(echo \"${IMAGE_FROM}\" | awk -F / '{print $1}')\nIMAGE_TO=\"$(params.image-to)\"\nREGISTRY_SERVER_TO=$(echo \"${IMAGE_TO}\" | awk -F / '{print $1}')\nIMAGE_FROM_TLS_VERIFY=$(params.IMAGE_FROM_TLS_VERIFY)\nIMAGE_TO_TLS_VERIFY=$(params.IMAGE_TO_TLS_VERIFY)\n\necho \"Tagging ${IMAGE_FROM} as ${IMAGE_TO}\"\nset +x\nif [[ -n \"${REGISTRY_USER}\" ]] && [[ -n \"${REGISTRY_PASSWORD}\" ]]; then\n  IMAGE_FROM_CREDS=\"--src-creds ${REGISTRY_USER}:${REGISTRY_PASSWORD}\"\nfi\nif [[ -n \"${REGISTRY_USER}\" ]] && [[ -n \"${REGISTRY_PASSWORD}\" ]]; then\n  IMAGE_TO_CREDS=\"--dest-creds ${REGISTRY_USER}:${REGISTRY_PASSWORD}\"\nfi\n\nif [[ \"${REGISTRY_SERVER_FROM}\" =~ \":\" ]]; then\n  IMAGE_FROM_TLS_VERIFY=\"false\"\nfi\nif [[ \"${REGISTRY_SERVER_TO}\" =~ \":\" ]]; then\n  IMAGE_TO_TLS_VERIFY=\"false\"\nfi\n\n\nSIGNING_PARAMETERS=\"\"\nif [[ -n \"$SIGNATURE_FINGERPRINT\" ]] ; then\n\n  echo \"Image signing parameters found.  Attempting\
+      \ to sign the image.\"\n  SIGNING_PARAMETERS=\"--insecure-policy --sign-by $SIGNATURE_FINGERPRINT\"\n\n  yum install jq -y\n\n  echo \"Getting IAM Token\"\n  curl -s -o token.txt \\\n    -X POST \"https://iam.cloud.ibm.com/identity/token\" \\\n    --header \"Content-Type: application/x-www-form-urlencoded\" \\\n    --header \"Accept: application/json\"  \\\n    --data-urlencode \"grant_type=urn:ibm:params:oauth:grant-type:apikey\" \\\n    --data-urlencode \"apikey=${IBM_CLOUD_APIKEY}\"\n\n  IAM_TOKEN=$(jq \".access_token\" -r token.txt)\n\n  echo \"Getting private key from keystore for image signing\"\n  curl -s -o payload \\\n    \"${VAULT_URL}/api/v2/keys/${VAULT_KEY_ID}\" \\\n    -H \"Authorization: Bearer ${IAM_TOKEN}\"   \\\n    -H \"Content-Type: application/json\" \\\n    -H \"bluemix-instance: ${VAULT_INSTANCE_ID}\"\n\n  ENCODEDKEY=$(jq \".resources[0].payload\" -r payload)\n  echo $ENCODEDKEY > encodedkey\n  base64 -d encodedkey > decodedkey\n\n  echo \"Importing key\"\n \
+      \ gpg --import decodedkey\n\n  #remove the default signature policy, which will keep the signature local instead of uploading it to the registry\n  rm -f /etc/containers/registries.d/default.yaml\nfi\n\necho \"skopeo $SIGNING_PARAMETERS copy --src-tls-verify=${IMAGE_FROM_TLS_VERIFY} --dest-tls-verify=${IMAGE_TO_TLS_VERIFY} docker://${IMAGE_FROM} docker://${IMAGE_TO}\"\nCOMMAND=\"skopeo $SIGNING_PARAMETERS copy ${IMAGE_FROM_CREDS} --src-tls-verify=${IMAGE_FROM_TLS_VERIFY} ${IMAGE_TO_CREDS} --dest-tls-verify=${IMAGE_TO_TLS_VERIFY} docker://${IMAGE_FROM} docker://${IMAGE_TO}\"\n${COMMAND}\n\necho -n \"${IMAGE_TO}\" | tee $(results.image-url.path)\n\n\nif [[ -n \"$SIGNATURE_FINGERPRINT\" ]] ; then \n\n  # cleanup image signing artifacts\n  rm -f token.txt\n  rm -f payload\n  rm -f encodedkey\n  rm -f decodedkey\n  rm -rf /tekton/home/.gnupg\nfi"
+  workspaces:
+  - name: lab-workspace
+    optional: true

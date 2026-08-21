@@ -1,0 +1,9 @@
+# tkn pipeline start … -w name=lab-workspace,volumeClaimTemplateFile=workspace-template.yaml
+# 先用最簡單的：1Gi RWO、不指定 storageClassName（用叢集預設）。
+# 參考環境若 build 失敗在 "no space left"，把 storage 加到 5Gi；若 PVC Pending，補 storageClassName。
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi

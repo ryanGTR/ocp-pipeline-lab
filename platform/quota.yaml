@@ -1,0 +1,24 @@
+# 資源控制（namespace 層）——正式環境通常由平台組管理，lab 放 chart 方便對照
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: app-quota
+spec:
+  hard:
+    pods: "10"
+    limits.cpu: "2"
+    limits.memory: 2Gi
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: app-limits
+spec:
+  limits:
+    - type: Container
+      default:            # 沒宣告 limits 的容器，套這個
+        cpu: 500m
+        memory: 256Mi
+      defaultRequest:     # 沒宣告 requests 的容器，套這個
+        cpu: 50m
+        memory: 64Mi

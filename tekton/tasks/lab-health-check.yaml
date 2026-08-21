@@ -1,0 +1,43 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: lab-health-check
+  annotations:
+    lab-shim/source: ibm-garage-tekton-tasks v2.7.7 5-health-check.yaml
+    lab-shim/note: lab 用 shim：上游 task + 參考環境截圖裡多出的參數（no-op）＋ lab-workspace
+spec:
+  params:
+  - name: app-namespace
+    default: ''
+  - name: app-name
+    default: ''
+  - name: deploy-ingress-type
+    default: route
+  - name: health-protocol
+    default: https
+  - name: health-endpoint
+    default: /health
+  - name: health-url
+    default: ''
+  - name: health-curl
+    default: -k
+  - name: tools-image
+    default: quay.io/ibmgaragecloud/ibmcloud-dev:v2.0.4
+  - name: resource-type
+    default: ''
+  - name: is-image
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  - name: is-configmap
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  steps:
+  - name: health-check
+    image: $(params.tools-image)
+    script: "#!/usr/bin/env bash\nset -x\n\nURL=\"$(params.health-url)\"\nCURL_FLAGS=\"$(params.health-curl)\"\n\nif [[ -z \"${URL}\" ]]; then\n  APP_NAMESPACE=\"$(params.app-namespace)\"\n  APP_NAME=\"$(params.app-name)\"\n  PROTOCOL=\"$(params.health-protocol)\"\n  INGRESS_TYPE=\"$(params.deploy-ingress-type)\"\n  HEALTH_ENDPOINT=\"$(params.health-endpoint)\"\n\n  echo \"resource-type: $(params.resource-type)\"\n\n  if [[ \"$(params.resource-type)\" == *\"integrationserver\"* ]]; then\n      HOST=$(kubectl get route/${APP_NAME}-${PROTOCOL} --namespace ${APP_NAMESPACE} --output=jsonpath='{ .spec.host }')\n      if [[ -z \"${PROTOCOL}\" ]]; then\n        PROTOCOL=\"https\"\n      fi\n  elif [[ \"${INGRESS_TYPE}\" == \"route\" ]]; then\n      HOST=$(kubectl get route/${APP_NAME} --namespace ${APP_NAMESPACE} --output=jsonpath='{ .spec.host }')\n      if [[ -z \"${PROTOCOL}\" ]]; then\n        PROTOCOL=\"https\"\n      fi\n  else\n      HOST=$(kubectl get ingress/${APP_NAME} --namespace ${APP_NAMESPACE}\
+      \ --output=jsonpath='{ .spec.rules[0].host }')\n      if [[ -z \"${PROTOCOL}\" ]]; then\n        PROTOCOL=\"http\"\n      fi\n  fi\n\n  URL=\"${PROTOCOL}://${HOST}${HEALTH_ENDPOINT}\"\n\nfi\n\nsleep_countdown=5\n# sleep for 10 seconds to allow enough time for the server to start\nsleep 10\necho \"Health check start\"\nwhile [[ $(curl ${CURL_FLAGS} -sL -w \"%{http_code}\\\\n\" \"${URL}\" -o /dev/null --connect-timeout 3 --max-time 5 --retry 3 --retry-max-time 30) != \"200\" ]]; do\n    sleep 30\n    echo \"Health check failure. Remaining retries: $sleep_countdown\"\n    sleep_countdown=$((sleep_countdown-1))\n    if [[ $sleep_countdown -eq 0 ]]; then\n            echo \"Could not reach health endpoint: ${URL}\"\n            exit 1;\n    fi\ndone\necho \"Successfully reached health endpoint: ${URL}\"\necho \"=====================================================================\"\n"
+  workspaces:
+  - name: lab-workspace
+    optional: true

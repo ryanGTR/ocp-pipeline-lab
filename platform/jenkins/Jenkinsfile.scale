@@ -1,0 +1,13 @@
+pipeline {
+  agent any
+  environment { KUBECONFIG = '/var/jenkins_home/kubeconfig' }
+  stages {
+    stage('Scale Deployment Replica') {
+      steps {
+        // 照參考環境：sh "oc scale --replicas=$replica deployment/$service -n $project"
+        sh 'oc scale --replicas=$replica deployment/$service -n $project'
+        sh 'oc get deployment/$service -n $project -o jsonpath="{.spec.replicas}"; echo'
+      }
+    }
+  }
+}

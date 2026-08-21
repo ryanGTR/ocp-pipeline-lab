@@ -1,0 +1,107 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: lab-build-tag-push
+  annotations:
+    lab-shim/source: ibm-garage-tekton-tasks v2.7.7 2-build-tag-push.yaml
+    lab-shim/note: lab 用 shim：上游 task + 參考環境截圖裡多出的參數（no-op）＋ lab-workspace
+    lab-shim/unprivileged: 'buildah without privileged: SETFCAP only, STORAGE_DRIVER=vfs (lab-proven, runbook §14c)'
+    lab-shim/http-registry: 'lab Harbor over HTTP: buildah login/skopeo need --tls-verify=false (upstream only passes TLSVERIFY to bud/push)'
+spec:
+  params:
+  - name: git-url
+  - name: git-revision
+    default: master
+  - name: source-dir
+    default: /source
+  - name: image-server
+    default: ''
+  - name: image-namespace
+    default: ''
+  - name: image-repository
+    default: ''
+  - name: image-tag
+    default: ''
+  - name: BUILDER_IMAGE
+    default: quay.io/buildah/stable:v1.15.0
+  - name: DOCKERFILE
+    default: ./Dockerfile
+  - name: CONTEXT
+    default: .
+  - name: TLSVERIFY
+    default: 'false'
+  - name: FORMAT
+    default: docker
+  - name: STORAGE_DRIVER
+    description: Set buildah storage driver
+    default: overlay
+  - name: is-image
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  volumes:
+  - name: varlibcontainers
+    emptyDir: {}
+  - name: source
+    emptyDir: {}
+  stepTemplate:
+    volumeMounts:
+    - name: source
+      mountPath: $(params.source-dir)
+  steps:
+  - name: git-clone
+    image: quay.io/ibmgaragecloud/alpine-git
+    env:
+    - name: GIT_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: git-credentials
+          key: password
+          optional: true
+    - name: GIT_USERNAME
+      valueFrom:
+        secretKeyRef:
+          name: git-credentials
+          key: username
+          optional: true
+    script: "set +x\nif [[ -n \"${GIT_USERNAME}\" ]] && [[ -n \"${GIT_PASSWORD}\" ]]; then\n    git clone \"$(echo $(params.git-url) | awk -F '://' '{print $1}')://${GIT_USERNAME}:${GIT_PASSWORD}@$(echo $(params.git-url) | awk -F '://' '{print $2}')\" $(params.source-dir)\nelse\n    set -x\n    git clone $(params.git-url) $(params.source-dir)\nfi\nset -x\ncd $(params.source-dir)\ngit checkout $(params.git-revision)\n"
+  - name: build
+    image: $(params.BUILDER_IMAGE)
+    workingDir: $(params.source-dir)
+    env:
+    - name: REGISTRY_USER
+      valueFrom:
+        secretKeyRef:
+          name: registry-access
+          key: REGISTRY_USER
+          optional: true
+    - name: REGISTRY_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: registry-access
+          key: REGISTRY_PASSWORD
+          optional: true
+    - name: IBM_ENTITLED_REGISTRY_USER
+      valueFrom:
+        secretKeyRef:
+          name: ibm-entitled-registry-credentials
+          key: IBM_ENTITLED_REGISTRY_USER
+          optional: true
+    - name: IBM_ENTITLED_REGISTRY_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: ibm-entitled-registry-credentials
+          key: IBM_ENTITLED_REGISTRY_PASSWORD
+          optional: true
+    volumeMounts:
+    - mountPath: /var/lib/containers
+      name: varlibcontainers
+    securityContext:
+      capabilities:
+        add:
+        - SETFCAP
+    script: "APP_IMAGE=\"$(params.image-server)/$(params.image-namespace)/$(params.image-repository):$(params.image-tag)\"\nif [[ -n \"${IBM_ENTITLED_REGISTRY_USER}\" ]] && [[ -n \"${IBM_ENTITLED_REGISTRY_PASSWORD}\" ]]; then\n  buildah login --tls-verify=false -u ${IBM_ENTITLED_REGISTRY_USER} -p ${IBM_ENTITLED_REGISTRY_PASSWORD} cp.icr.io\n  echo \"buildah login --tls-verify=false -u \\\"${IBM_ENTITLED_REGISTRY_USER}\\\" -p \\\"xxxxx\\\" cp.icr.io\"\nfi\nbuildah --layers --storage-driver=$(params.STORAGE_DRIVER) bud --format=$(params.FORMAT) --tls-verify=$(params.TLSVERIFY) -f $(params.DOCKERFILE) -t ${APP_IMAGE} $(params.CONTEXT)\nset +x\nif [[ -n \"${REGISTRY_USER}\" ]] && [[ -n \"${REGISTRY_PASSWORD}\" ]] && [[ \"$(params.image-server)\" != \"image-registry.openshift-image-registry.svc:5000\"  ]]; then\n  buildah login --tls-verify=false -u \"${REGISTRY_USER}\" -p \"${REGISTRY_PASSWORD}\" \"$(params.image-server)\"\n  echo \"buildah login --tls-verify=false -u \\\"${REGISTRY_USER}\\\"\
+      \ -p \\\"xxxxx\\\" \\\"$(params.image-server)\\\"\"\nfi\n\nset -x\nbuildah --storage-driver=$(params.STORAGE_DRIVER) push --tls-verify=$(params.TLSVERIFY) --digestfile ./image-digest ${APP_IMAGE} docker://${APP_IMAGE}\n"
+  workspaces:
+  - name: lab-workspace
+    optional: true

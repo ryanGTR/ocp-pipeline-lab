@@ -1,0 +1,28 @@
+# §4.4 自帶 runtime 路線：模擬參考環境現況——原生 RHEL base（無 Python），binary 自己放
+# 前置：先跑 scripts/unpack-runtime.sh（minimal image 裡沒有 tar，只能 COPY 目錄）
+FROM registry.access.redhat.com/ubi9/ubi-minimal AS deps
+COPY vendor/runtime/unpacked/python /opt/python
+COPY vendor/wheels /vendor/wheels
+COPY services/api/requirements.txt /tmp/requirements.txt
+RUN /opt/python/bin/python3 -m venv /opt/venv \
+ && /opt/venv/bin/pip install --no-index --find-links /vendor/wheels \
+      -r /tmp/requirements.txt
+
+FROM registry.access.redhat.com/ubi9/ubi-minimal AS runtime
+COPY --from=deps /opt/python /opt/python
+COPY --from=deps /opt/venv /opt/venv
+WORKDIR /app
+COPY services/api/src/ ./
+ARG GIT_SHA=unknown
+ENV GIT_SHA=$GIT_SHA \
+    PATH=/opt/venv/bin:$PATH \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HOME=/tmp
+LABEL org.opencontainers.image.revision=$GIT_SHA
+# same SCC fix as the UBI-language-image route
+USER 0
+RUN chgrp -R 0 /app /opt/venv /opt/python && chmod -R g=u /app /opt/venv /opt/python
+USER 1001
+EXPOSE 8000
+CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]

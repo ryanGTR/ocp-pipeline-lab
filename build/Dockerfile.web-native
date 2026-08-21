@@ -1,0 +1,30 @@
+# §4.4 自帶 runtime 路線：原生 RHEL base（無 Node），binary 自己放
+# 前置：先跑 scripts/unpack-runtime.sh
+FROM registry.access.redhat.com/ubi9/ubi-minimal AS deps
+COPY vendor/runtime/unpacked/node /opt/node
+ENV PATH=/opt/node/bin:$PATH
+WORKDIR /app
+COPY services/web/package.json services/web/yarn.lock ./
+COPY vendor/npm-packages /vendor/npm-packages
+COPY vendor/yarn-1.22.22.tgz /vendor/
+RUN npm install -g --prefix /usr/local --no-audit --no-fund /vendor/yarn-1.22.22.tgz \
+ && yarn config set yarn-offline-mirror /vendor/npm-packages \
+ && yarn install --offline --production
+
+FROM registry.access.redhat.com/ubi9/ubi-minimal AS runtime
+COPY --from=deps /opt/node /opt/node
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY services/web/src/ ./src/
+ARG GIT_SHA=unknown
+ENV GIT_SHA=$GIT_SHA \
+    NODE_ENV=production \
+    PATH=/opt/node/bin:$PATH \
+    npm_config_cache=/tmp/.npm \
+    HOME=/tmp
+LABEL org.opencontainers.image.revision=$GIT_SHA
+USER 0
+RUN chgrp -R 0 /app /opt/node && chmod -R g=u /app /opt/node
+USER 1001
+EXPOSE 8080
+CMD ["node", "src/server.js"]

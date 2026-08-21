@@ -1,0 +1,271 @@
+# node-pipeline：Node.js 版的 reference-pipeline
+#
+# 來源：參考環境 reference-pipeline（IBM Cloud-Native Toolkit v2.7.7 java-maven 版，lab-* task）
+# 改動只有三處，其餘 wiring 一比一照抄 reference-pipeline：
+#   1. test 改用 ibm-nodejs-test-v2-7-7（叢集已裝，上游原版，不用裝新 task）
+#   2. 最前面加 lab-require-punch-no 閘門（CRQ 格式不對，後面全部不跑）
+#   3. punch-no 從 test 這條就傳進 setup / tag-release（參考環境只有 prod 那條有）
+#
+# ⚠️ apply 前先 sed 三個值：__HARBOR_HOST__、GITLAB_URL、預設 namespace
+# ⚠️ 先 dry-run：oc apply -f node-pipeline.yaml -n tpipeline --dry-run=server
+# TLSVERIFY 先照 toolkit 預設 false（lab 的 Harbor 走 HTTP）；Harbor 有正式憑證就改 true
+#
+# 執行（照參考環境 trigger-pipeline.txt 的寫法）：
+#   tkn pipeline start node-pipeline -n tpipeline -s pipeline --showlog \
+#     -p git-url=http://GITLAB_URL/<group>/<repo>.git -p git-revision=main \
+#     -p punch-no=CRQ000000000100 \
+#     -p app-name=<app> -p app-namespace=<ns> -p image-namespace=<ns> \
+#     -p app-source-folder=<dir> -p DOCKERFILE=<dir>/Dockerfile -p CONTEXT=. \
+#     -w name=lab-workspace,volumeClaimTemplateFile=workspace-template.yaml
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: lab-require-punch-no
+  namespace: tpipeline
+spec:
+  description: 閘門：ITSM 變更單號（如 BMC Remedy CRQ）必須是 CRQ + 12 位數字，否則 pipeline 在第一步就 fail
+  params:
+    - name: punch-no
+      type: string
+  steps:
+    - name: check
+      image: quay.io/ibmgaragecloud/ibmcloud-dev:v2.0.4   # 用參考環境已有的 tools image，不引進新 image
+      script: |
+        #!/bin/sh
+        set -eu
+        if ! echo "$(params.punch-no)" | grep -Eq '^(CRQ)?[0-9]{12}$'; then
+          echo "REJECT: punch-no '$(params.punch-no)' must be CRQ+12 digits or 12 digits (e.g. CRQ000000000100 / 000000000100)"
+          exit 1
+        fi
+        echo "punch-no OK: $(params.punch-no)"
+---
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: node-pipeline
+  namespace: tpipeline
+spec:
+  description: reference-pipeline 的 Node.js 版：gate → setup → test(nodejs) → lint → build → deploy → health → tag → img-release → scan → helm → gitops
+  params:
+    - name: git-url
+      type: string
+      description: The url for the git repository
+    - name: git-revision
+      type: string
+      default: main
+      description: The git revision (branch, tag, or sha) that should be built
+    - name: punch-no
+      type: string
+      description: ITSM 變更單號（如 BMC Remedy CRQ），CRQ + 12 位數字
+    - name: scan-image
+      type: string
+      default: 'true'
+      description: Enable the pipeline to scan the image for vulnerabilities（不要給 false）
+    - name: lint-dockerfile
+      type: string
+      default: 'true'
+    - name: app-name
+      type: string
+      description: App Name
+    - name: app-namespace
+      type: string
+      description: App Namespace
+    - name: DOCKERFILE
+      type: string
+      default: ./Dockerfile
+    - name: CONTEXT
+      type: string
+      default: .
+    - name: app-source-folder
+      type: string
+      description: Application Location in Git Repo
+    - name: image-namespace
+      type: string
+      default: demo
+      description: Image Namespace（Harbor project）
+  workspaces:
+    - name: lab-workspace
+  tasks:
+    # ── 0. 閘門（本設計新增）──
+    - name: gate
+      taskRef: { kind: Task, name: lab-require-punch-no }
+      params:
+        - { name: punch-no, value: $(params.punch-no) }
+
+    # ── 1. setup（照 demo，多傳 punch-no；lab-setup 已宣告此參數，prod pipeline 在用）──
+    - name: setup
+      runAfter: [gate]
+      taskRef: { kind: Task, name: lab-setup }
+      params:
+        - { name: git-url, value: $(params.git-url) }
+        - { name: git-revision, value: $(params.git-revision) }
+        - { name: source-dir, value: /source }
+        - { name: scan-image, value: $(params.scan-image) }
+        - { name: lint-dockerfile, value: $(params.lint-dockerfile) }
+        - { name: test-maven, value: 'false' }
+        - { name: app-name, value: $(params.app-name) }
+        - { name: app-namespace, value: $(params.app-namespace) }
+        - { name: image-url, value: __HARBOR_HOST__ }
+        - { name: image-server, value: __HARBOR_HOST__ }
+        - { name: image-namespace, value: $(params.image-namespace) }
+        - { name: image-repository, value: $(params.app-name) }
+        - { name: deploy-ingress-type, value: route }
+        - { name: health-protocol, value: https }
+        - { name: health-endpoint, value: /health }
+        - { name: health-curl, value: '-k' }
+        - { name: tools-image, value: 'quay.io/ibmgaragecloud/ibmcloud-dev:v2.0.4' }
+        - { name: js-image, value: 'quay.io/ibmgaragecloud/node:lts-stretch' }   # ⚠️ Debian stretch 已 EOL，之後換 UBI node
+        - { name: app-source-folder, value: $(params.app-source-folder) }
+        - { name: punch-no, value: $(params.punch-no) }
+      workspaces:
+        - { name: lab-workspace, workspace: lab-workspace }
+
+    # ── 2. test：唯一換掉的 task。上游原版，無 workspace，自己 clone ──
+    #    ⚠️ 離線會斷在 yarn install / npm ci（要 npm_config_registry）；
+    #       對策見 offline-design §5 增量 3：vendor/npm-packages + yarn --offline（需複製一份 lab-nodejs-test 改 script）
+    - name: test
+      runAfter: [setup]
+      taskRef: { kind: Task, name: ibm-nodejs-test-v2-7-7 }
+      params:
+        - { name: git-url, value: $(tasks.setup.results.git-url) }
+        - { name: git-revision, value: $(tasks.setup.results.git-revision) }
+        - { name: source-dir, value: $(tasks.setup.results.source-dir) }
+        - { name: js-image, value: $(tasks.setup.results.js-image) }
+        - { name: app-name, value: $(tasks.setup.results.app-name) }
+
+    # ── 3. 以下全部照 reference-pipeline ──
+    - name: dockerfile-lint
+      runAfter: [test]
+      taskRef: { kind: Task, name: lab-dockerfile-lint }
+      params:
+        - { name: git-url, value: $(tasks.setup.results.git-url) }
+        - { name: git-revision, value: $(tasks.setup.results.git-revision) }
+        - { name: source-dir, value: $(tasks.setup.results.source-dir) }
+        - { name: lint-dockerfile, value: $(tasks.setup.results.dockerfile-lint) }
+        - { name: DOCKERFILE, value: $(params.DOCKERFILE) }
+        - { name: CONTEXT, value: $(params.CONTEXT) }
+        - { name: is-image, value: $(tasks.setup.results.is-image) }
+      workspaces:
+        - { name: lab-workspace, workspace: lab-workspace }
+
+    - name: build
+      runAfter: [dockerfile-lint]
+      taskRef: { kind: Task, name: lab-build-tag-push }
+      params:
+        - { name: git-url, value: $(tasks.setup.results.git-url) }
+        - { name: git-revision, value: $(tasks.setup.results.git-revision) }
+        - { name: source-dir, value: $(tasks.setup.results.source-dir) }
+        - { name: image-server, value: $(tasks.setup.results.image-server) }
+        - { name: image-namespace, value: $(tasks.setup.results.image-namespace) }
+        - { name: image-repository, value: $(tasks.setup.results.image-repository) }
+        - { name: image-tag, value: $(tasks.setup.results.image-tag) }
+        - { name: DOCKERFILE, value: $(params.DOCKERFILE) }
+        - { name: CONTEXT, value: $(params.CONTEXT) }
+        - { name: TLSVERIFY, value: 'false' }            # ⚠️ 未確認，見檔頭
+        - { name: STORAGE_DRIVER, value: vfs }
+        - { name: is-image, value: $(tasks.setup.results.is-image) }
+      workspaces:
+        - { name: lab-workspace, workspace: lab-workspace }
+
+    - name: deploy
+      runAfter: [build]
+      taskRef: { kind: Task, name: lab-deploy }
+      params:
+        - { name: git-url, value: $(tasks.setup.results.git-url) }
+        - { name: git-revision, value: $(tasks.setup.results.git-revision) }
+        - { name: source-dir, value: $(tasks.setup.results.source-dir) }
+        - { name: image-server, value: $(tasks.setup.results.image-server) }
+        - { name: image-namespace, value: $(tasks.setup.results.image-namespace) }
+        - { name: image-repository, value: $(tasks.setup.results.image-repository) }
+        - { name: image-tag, value: $(tasks.setup.results.image-tag) }
+        - { name: app-namespace, value: $(tasks.setup.results.app-namespace) }
+        - { name: app-name, value: $(tasks.setup.results.app-name) }
+        - { name: deploy-ingress-type, value: $(tasks.setup.results.deploy-ingress-type) }
+        - { name: tools-image, value: $(tasks.setup.results.tools-image) }
+        - { name: app-source-folder, value: $(tasks.setup.results.app-source-folder) }
+        - { name: is-image, value: $(tasks.setup.results.is-image) }
+        - { name: is-configmap, value: $(tasks.setup.results.is-configmap) }
+      workspaces:
+        - { name: lab-workspace, workspace: lab-workspace }
+
+    - name: health
+      runAfter: [deploy]
+      taskRef: { kind: Task, name: lab-health-check }
+      params:
+        - { name: app-namespace, value: $(tasks.setup.results.app-namespace) }
+        - { name: app-name, value: $(tasks.setup.results.app-name) }
+        - { name: deploy-ingress-type, value: $(tasks.setup.results.deploy-ingress-type) }
+        - { name: health-protocol, value: $(tasks.setup.results.health-protocol) }
+        - { name: health-endpoint, value: $(tasks.setup.results.health-endpoint) }
+        - { name: health-url, value: $(tasks.setup.results.health-url) }
+        - { name: health-curl, value: $(tasks.setup.results.health-curl) }
+        - { name: tools-image, value: $(tasks.setup.results.tools-image) }
+        - { name: is-image, value: $(tasks.setup.results.is-image) }
+        - { name: is-configmap, value: $(tasks.setup.results.is-configmap) }
+      workspaces:
+        - { name: lab-workspace, workspace: lab-workspace }
+
+    - name: tag-release
+      runAfter: [health]
+      taskRef: { kind: Task, name: lab-tag-release }
+      params:
+        - { name: git-url, value: $(tasks.setup.results.git-url) }
+        - { name: git-revision, value: $(tasks.setup.results.git-revision) }
+        - { name: source-dir, value: $(tasks.setup.results.source-dir) }
+        - { name: js-image, value: $(tasks.setup.results.js-image) }
+        - { name: image-tag, value: $(tasks.setup.results.image-tag) }
+        - { name: is-configmap, value: $(tasks.setup.results.is-configmap) }
+        # punch-no 不傳給 tag-release：參考環境的 tag-release 有 punch-no 就把它當 tag（UAT/PROD 用），test 線要維持時間戳；CRQ 走 image label
+      workspaces:
+        - { name: lab-workspace, workspace: lab-workspace }
+
+    - name: img-release
+      runAfter: [tag-release]
+      taskRef: { kind: Task, name: lab-img-release }
+      params:
+        - { name: image-from, value: $(tasks.setup.results.image-url) }
+        - { name: image-to, value: '$(tasks.setup.results.image-release):$(tasks.tag-release.results.tag)' }
+        - { name: is-image, value: $(tasks.setup.results.is-image) }
+        - { name: is-configmap, value: $(tasks.setup.results.is-configmap) }
+      workspaces:
+        - { name: lab-workspace, workspace: lab-workspace }
+
+    - name: img-scan
+      runAfter: [img-release]
+      taskRef: { kind: Task, name: lab-img-scan }
+      params:
+        - { name: image-url, value: $(tasks.img-release.results.image-url) }
+        - { name: scan-trivy, value: $(tasks.setup.results.scan-trivy) }
+        - { name: scan-ibm, value: $(tasks.setup.results.scan-ibm) }
+        - { name: is-image, value: $(tasks.setup.results.is-image) }
+        - { name: is-configmap, value: $(tasks.setup.results.is-configmap) }
+      workspaces:
+        - { name: lab-workspace, workspace: lab-workspace }
+
+    - name: helm-release
+      runAfter: [img-scan]
+      taskRef: { kind: Task, name: lab-helm-release }
+      params:
+        - { name: git-url, value: $(tasks.setup.results.git-url) }
+        - { name: git-revision, value: $(tasks.setup.results.git-revision) }
+        - { name: source-dir, value: $(tasks.setup.results.source-dir) }
+        - { name: image-url, value: $(tasks.img-release.results.image-url) }
+        - { name: app-name, value: $(tasks.setup.results.app-name) }
+        - { name: deploy-ingress-type, value: $(tasks.setup.results.deploy-ingress-type) }
+        - { name: tools-image, value: $(tasks.setup.results.tools-image) }
+        - { name: app-source-folder, value: $(tasks.setup.results.app-source-folder) }
+      workspaces:
+        - { name: lab-workspace, workspace: lab-workspace }
+
+    - name: gitops
+      runAfter: [helm-release]
+      taskRef: { kind: Task, name: lab-gitops }
+      params:
+        - { name: app-name, value: $(tasks.setup.results.app-name) }
+        - { name: app-namespace, value: $(tasks.setup.results.app-namespace) }
+        - { name: version, value: $(tasks.tag-release.results.tag) }
+        - { name: helm-url, value: $(tasks.helm-release.results.helm-url) }
+        - { name: tools-image, value: $(tasks.setup.results.tools-image) }
+      workspaces:
+        - { name: lab-workspace, workspace: lab-workspace }

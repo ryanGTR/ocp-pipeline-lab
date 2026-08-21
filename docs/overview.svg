@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="640" viewBox="0 0 1500 640" font-family="Noto Sans CJK TC, Noto Sans TC, sans-serif">
+<rect width="1500" height="640" fill="#ffffff"/>
+<defs><marker id="a" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#333"/></marker></defs>
+<rect x="20" y="20" width="1460" height="200" rx="6" fill="#fff2cc" stroke="#d6b656"/>
+<text x="34" y="44" font-size="16" font-weight="bold" fill="#333">人按的</text>
+<rect x="20" y="220" width="1460" height="200" rx="6" fill="#dae8fc" stroke="#6c8ebf"/>
+<text x="34" y="244" font-size="16" font-weight="bold" fill="#333">自動跑的</text>
+<rect x="20" y="440" width="1460" height="200" rx="6" fill="#d5e8d4" stroke="#82b366"/>
+<text x="34" y="464" font-size="16" font-weight="bold" fill="#333">在哪看</text>
+<rect x="70" y="50" width="250" height="110" rx="8" fill="#fff" stroke="#d6b656" stroke-width="2"/>
+<text x="195.0" y="83.0" text-anchor="middle" dominant-baseline="middle" font-size="15" font-weight="bold" fill="#222">開發者</text>
+<text x="195.0" y="105.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">Jenkins「帶參數建置」</text>
+<text x="195.0" y="127.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">填 service / repo / branch / CRQ 單號</text>
+<rect x="930" y="50" width="230" height="110" rx="8" fill="#fff" stroke="#d6b656" stroke-width="2"/>
+<text x="1045.0" y="83.0" text-anchor="middle" dominant-baseline="middle" font-size="15" font-weight="bold" fill="#222">Harbor 管理員</text>
+<text x="1045.0" y="105.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">手動觸發 replication</text>
+<text x="1045.0" y="127.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">待審區 → 正式</text>
+<rect x="1220" y="50" width="240" height="110" rx="8" fill="#fff" stroke="#d6b656" stroke-width="2"/>
+<text x="1340.0" y="83.0" text-anchor="middle" dominant-baseline="middle" font-size="15" font-weight="bold" fill="#222">OP</text>
+<text x="1340.0" y="105.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">Argo CD 按 Sync</text>
+<text x="1340.0" y="127.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">個人帳號，有紀錄</text>
+<rect x="70" y="270" width="200" height="100" rx="8" fill="#fff" stroke="#6c8ebf" stroke-width="2"/>
+<text x="170.0" y="309.0" text-anchor="middle" dominant-baseline="middle" font-size="15" font-weight="bold" fill="#222">Jenkins</text>
+<text x="170.0" y="331.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">tkn pipeline start</text>
+<rect x="320" y="250" width="360" height="140" rx="8" fill="#fff" stroke="#6c8ebf" stroke-width="2"/>
+<text x="500.0" y="287.0" text-anchor="middle" dominant-baseline="middle" font-size="15" font-weight="bold" fill="#222">Tekton（OCP）</text>
+<text x="500.0" y="309.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">gate → setup → test → lint → build</text>
+<text x="500.0" y="331.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">→ deploy(dev) → health → tag</text>
+<text x="500.0" y="353.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">→ img-release → img-scan → helm → gitops</text>
+<rect x="720" y="270" width="230" height="100" rx="8" fill="#fff" stroke="#6c8ebf" stroke-width="2"/>
+<text x="835.0" y="298.0" text-anchor="middle" dominant-baseline="middle" font-size="15" font-weight="bold" fill="#222">Harbor</text>
+<text x="835.0" y="320.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">demo/&lt;app&gt;:&lt;sha&gt;</text>
+<text x="835.0" y="342.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">demo-tmp/&lt;app&gt;:&lt;CRQ&gt;（待審）</text>
+<rect x="990" y="270" width="210" height="100" rx="8" fill="#fff" stroke="#6c8ebf" stroke-width="2"/>
+<text x="1095.0" y="298.0" text-anchor="middle" dominant-baseline="middle" font-size="15" font-weight="bold" fill="#222">gitops repo（GitLab）</text>
+<text x="1095.0" y="320.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">&lt;env&gt;/&lt;app&gt;/requirements.yaml</text>
+<text x="1095.0" y="342.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">version 更新＝一筆 commit</text>
+<rect x="1240" y="270" width="220" height="100" rx="8" fill="#fff" stroke="#6c8ebf" stroke-width="2"/>
+<text x="1350.0" y="298.0" text-anchor="middle" dominant-baseline="middle" font-size="15" font-weight="bold" fill="#222">Argo CD</text>
+<text x="1350.0" y="320.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">SIT / UAT / prod</text>
+<text x="1350.0" y="342.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">auto-sync 關，等人按</text>
+<rect x="70" y="490" width="200" height="90" rx="8" fill="#fff" stroke="#82b366" stroke-width="2"/>
+<text x="170.0" y="524.0" text-anchor="middle" dominant-baseline="middle" font-size="15" font-weight="bold" fill="#222">Jenkins Console Output</text>
+<text x="170.0" y="546.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">（只代表指令送出）</text>
+<rect x="320" y="490" width="360" height="90" rx="8" fill="#fff" stroke="#82b366" stroke-width="2"/>
+<text x="500.0" y="524.0" text-anchor="middle" dominant-baseline="middle" font-size="15" font-weight="bold" fill="#222">OCP console → tpipeline → PipelineRuns</text>
+<text x="500.0" y="546.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">（真正的成敗在這裡）</text>
+<rect x="720" y="490" width="230" height="90" rx="8" fill="#fff" stroke="#82b366" stroke-width="2"/>
+<text x="835.0" y="524.0" text-anchor="middle" dominant-baseline="middle" font-size="15" font-weight="bold" fill="#222">Harbor → Projects</text>
+<text x="835.0" y="546.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">tag／digest／replication 紀錄</text>
+<rect x="990" y="490" width="210" height="90" rx="8" fill="#fff" stroke="#82b366" stroke-width="2"/>
+<text x="1095.0" y="524.0" text-anchor="middle" dominant-baseline="middle" font-size="15" font-weight="bold" fill="#222">GitLab gitops repo</text>
+<text x="1095.0" y="546.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">commits＝部署歷史</text>
+<rect x="1240" y="490" width="220" height="90" rx="8" fill="#fff" stroke="#82b366" stroke-width="2"/>
+<text x="1350.0" y="524.0" text-anchor="middle" dominant-baseline="middle" font-size="15" font-weight="bold" fill="#222">Argo → Application → History</text>
+<text x="1350.0" y="546.0" text-anchor="middle" dominant-baseline="middle" font-size="13" font-weight="normal" fill="#222">誰 Sync 的</text>
+<path d="M195.0,160 L195.0,215.0 L170.0,215.0 L170.0,270" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)" />
+<path d="M270,320.0 L320,320.0" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)" />
+<text x="282" y="306" font-size="12" fill="#444">tkn</text>
+<path d="M680,320.0 L720,320.0" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)" />
+<text x="726" y="314.0" font-size="12" fill="#444">push / re-tag</text>
+<path d="M500,390 L500,420 L1095,420 L1095,370" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)" />
+<text x="1101" y="414" font-size="12" fill="#444">commit</text>
+<path d="M1200,320.0 L1240,320.0" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)" />
+<text x="1203" y="306" font-size="12" fill="#444">watch</text>
+<path d="M1045.0,160 L1045.0,215.0 L835.0,215.0 L835.0,270" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)" stroke-dasharray="6,4"/>
+<path d="M1340.0,160 L1340.0,215.0 L1350.0,215.0 L1350.0,270" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)" stroke-dasharray="6,4"/>
+<path d="M1350,270 L1350,230 L835,230 L835,270" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)" stroke-dasharray="6,4"/>
+<text x="1080" y="224" font-size="12" fill="#444">pull（Argo 部署時拉 image）</text>
+<path d="M170.0,370 L170.0,490" fill="none" stroke="#82b366" stroke-width="1.5" stroke-dasharray="3,4" marker-end="url(#a)"/>
+<path d="M500.0,390 L500.0,490" fill="none" stroke="#82b366" stroke-width="1.5" stroke-dasharray="3,4" marker-end="url(#a)"/>
+<path d="M835.0,370 L835.0,490" fill="none" stroke="#82b366" stroke-width="1.5" stroke-dasharray="3,4" marker-end="url(#a)"/>
+<path d="M1095.0,370 L1095.0,490" fill="none" stroke="#82b366" stroke-width="1.5" stroke-dasharray="3,4" marker-end="url(#a)"/>
+<path d="M1350.0,370 L1350.0,490" fill="none" stroke="#82b366" stroke-width="1.5" stroke-dasharray="3,4" marker-end="url(#a)"/>
+</svg>

@@ -1,0 +1,65 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: lab-dockerfile-lint
+  annotations:
+    lab-shim/source: ibm-garage-tekton-tasks v2.7.7 2-lint-dockerfile.yaml
+    lab-shim/note: lab 用 shim：上游 task + 參考環境截圖裡多出的參數（no-op）＋ lab-workspace
+spec:
+  params:
+  - name: git-url
+  - name: git-revision
+    default: master
+  - name: source-dir
+    default: /source
+  - name: DOCKERFILE
+    default: Dockerfile
+  - name: CONTEXT
+    default: .
+  - name: LINT_IMAGE
+    default: ghcr.io/hadolint/hadolint:v2.3.0-alpine
+  - name: lint-dockerfile
+    default: 'true'
+  - name: is-image
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  volumes:
+  - name: source
+    emptyDir: {}
+  stepTemplate:
+    volumeMounts:
+    - name: source
+      mountPath: $(params.source-dir)
+  steps:
+  - name: git-clone
+    image: alpine/git
+    env:
+    - name: GIT_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: git-credentials
+          key: password
+          optional: true
+    - name: GIT_USERNAME
+      valueFrom:
+        secretKeyRef:
+          name: git-credentials
+          key: username
+          optional: true
+    script: "set +x\nif [[ -n \"${GIT_USERNAME}\" ]] && [[ -n \"${GIT_PASSWORD}\" ]]; then\n    git clone \"$(echo $(params.git-url) | awk -F '://' '{print $1}')://${GIT_USERNAME}:${GIT_PASSWORD}@$(echo $(params.git-url) | awk -F '://' '{print $2}')\" $(params.source-dir)\nelse\n    set -x\n    git clone $(params.git-url) $(params.source-dir)\nfi\nset -x\ncd $(params.source-dir)\ngit checkout $(params.git-revision)\n"
+  - name: lint
+    image: $(params.LINT_IMAGE)
+    workingDir: $(params.source-dir)
+    env:
+    - name: HADOLINT_CFG
+      valueFrom:
+        configMapKeyRef:
+          name: hadolint-config
+          key: HADOLINT_CFG
+          optional: true
+    script: "PERFORM_LINT=\"$(params.lint-dockerfile)\"\nif [[ \"${PERFORM_LINT}\" == \"false\" ]] || [[ -z \"${PERFORM_LINT}\" ]]; then\n  echo \"User selected to skip Dockerfile linting. Skipping this task.\"\n  exit 0\nfi\n\nFILE=\"$(params.source-dir)\"/.hadolint.yaml\n\nif [ -f \"${HADOLINT_CFG}\" ]; then\n  FILE=\"$(params.source-dir)/${HADOLINT_CFG}\"\n  echo \"In this step, hadolint will lint your Dockerfile, using ${FILE}, with the following rules: \"\n  cat ${FILE}\n  echo \"For more information about hadolint please refer to https://cloudnativetoolkit.dev/\"\n  hadolint --config ${HADOLINT_CFG} $(params.DOCKERFILE)\n\nelif [ -f \"${FILE}\" ]; then\n  echo \"In this step, hadolint will lint your Dockerfile, using .hadolint.yaml in your repository, with the following rules: \"\n  cat \"${FILE}\"\n  echo \"For more information about hadolint please refer to https://cloudnativetoolkit.dev/\"\n  hadolint $(params.DOCKERFILE)\n\nelse\n  echo \"In this step, hadolint will lint your Dockerfile\"\
+      \n  echo \"If you would like to configure hadolint, please see https://github.com/hadolint/hadolint\"\n  echo \"For more information about hadolint please refer to https://cloudnativetoolkit.dev/\"\n  hadolint $(params.DOCKERFILE)\nfi\n"
+  workspaces:
+  - name: lab-workspace
+    optional: true

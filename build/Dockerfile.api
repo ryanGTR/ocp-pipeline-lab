@@ -1,0 +1,25 @@
+FROM registry.access.redhat.com/ubi9/python-312 AS deps
+USER 0
+WORKDIR /app
+COPY services/api/requirements.txt ./
+COPY vendor/wheels /vendor/wheels
+RUN python -m venv /opt/venv \
+ && /opt/venv/bin/pip install --no-index --find-links /vendor/wheels -r requirements.txt
+
+FROM registry.access.redhat.com/ubi9/python-312 AS runtime
+WORKDIR /app
+COPY --from=deps /opt/venv /opt/venv
+COPY services/api/src/ ./
+ARG GIT_SHA=unknown
+ENV GIT_SHA=$GIT_SHA \
+    PATH=/opt/venv/bin:$PATH \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HOME=/tmp
+LABEL org.opencontainers.image.revision=$GIT_SHA
+# UBI defaults to USER 1001; need root for the ownership fix, then drop back
+USER 0
+RUN chgrp -R 0 /app /opt/venv && chmod -R g=u /app /opt/venv
+USER 1001
+EXPOSE 8000
+CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]

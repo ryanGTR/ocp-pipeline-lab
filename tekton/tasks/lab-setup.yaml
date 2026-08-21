@@ -1,0 +1,177 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: lab-setup
+  annotations:
+    lab-shim/source: ibm-garage-tekton-tasks v2.7.7 0-setup.yaml
+    lab-shim/note: lab 用 shim：上游 task + 參考環境截圖裡多出的參數（no-op）＋ lab-workspace
+spec:
+  params:
+  - name: git-url
+    description: The url for the git repository
+  - name: git-revision
+    description: The git revision (branch, tag, or sha) that should be built
+    default: master
+  - name: source-dir
+    default: /source
+  - name: image-url
+    description: The dev image (use image-release for released image)
+    default: ''
+  - name: image-server
+    description: The dev image registry server if params.image-url not provided
+    default: ''
+  - name: image-namespace
+    description: The dev image registry namespace if params.image-url not provided
+    default: ''
+  - name: image-repository
+    description: The dev image registry repository/imagename if params.image-url not provided
+    default: ''
+  - name: image-tag
+    description: The dev image registry tag if params.image-url not provided
+    default: ''
+  - name: image-release
+    description: The url of final released image
+    default: ''
+  - name: app-namespace
+    description: The openshift/kubernetes namespace to deploy dev app
+    default: ''
+  - name: app-name
+    description: The app name to be use in openshift/kuberentes deployment and helm chart
+    default: ''
+  - name: deploy-ingress-type
+    default: route
+  - name: health-protocol
+    default: https
+  - name: health-endpoint
+    description: Endpoint to check health after deployment, liberty uses / not /health
+    default: /health
+  - name: health-url
+    description: Override for health check url
+    default: ''
+  - name: health-curl
+    description: Override for health check curl flags
+    default: -k
+  - name: scan-image
+    description: Flag indicating that a Vulnerability Advisor scan should be performed
+    default: 'false'
+  - name: tools-image
+    default: quay.io/ibmgaragecloud/ibmcloud-dev:v2.0.4
+  - name: js-image
+    default: quay.io/ibmgaragecloud/node:lts-stretch
+  - name: ace-project
+    description: Name of the ACE Toolkit project
+    default: ''
+  - name: lint-dockerfile
+    description: Flag indication that Dockerfile will be linted
+    default: 'true'
+  - name: test-maven
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  - name: app-source-folder
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  - name: punch-no
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  - name: addition-deploy
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  - name: app-namespace-addition
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  - name: image-namespace-addition
+    type: string
+    default: ''
+    description: lab shim (reference-env param, no-op here)
+  results:
+  - name: git-url
+  - name: git-revision
+  - name: source-dir
+  - name: image-url
+  - name: image-server
+  - name: image-namespace
+  - name: image-repository
+  - name: image-tag
+  - name: image-release
+  - name: app-namespace
+  - name: app-name
+  - name: deploy-ingress-type
+  - name: health-protocol
+  - name: health-endpoint
+  - name: health-url
+  - name: health-curl
+  - name: tools-image
+  - name: js-image
+  - name: scan-image
+  - name: scan-trivy
+  - name: scan-ibm
+  - name: ace-project
+  - name: dockerfile-lint
+  - name: punch-no
+    description: lab shim
+  - name: is-image
+    description: lab shim
+  - name: is-configmap
+    description: lab shim
+  - name: app-source-folder
+    description: lab shim
+  - name: app-namespace-addition
+    description: lab shim
+  - name: image-namespace-addition
+    description: lab shim
+  - name: image-release-addition
+    description: lab shim
+  volumes:
+  - name: source
+    emptyDir: {}
+  stepTemplate:
+    volumeMounts:
+    - name: source
+      mountPath: $(params.source-dir)
+  steps:
+  - name: git-clone
+    image: quay.io/ibmgaragecloud/alpine-git
+    env:
+    - name: NAMESPACE
+      valueFrom:
+        fieldRef:
+          fieldPath: metadata.namespace
+    - name: GIT_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: git-credentials
+          key: password
+          optional: true
+    - name: GIT_USERNAME
+      valueFrom:
+        secretKeyRef:
+          name: git-credentials
+          key: username
+          optional: true
+    - name: REGISTRY_RELEASE_SERVER
+      valueFrom:
+        secretKeyRef:
+          name: registry-access
+          key: REGISTRY_URL
+          optional: true
+    - name: REGISTRY_RELEASE_NAMESPACE
+      valueFrom:
+        secretKeyRef:
+          name: registry-access
+          key: REGISTRY_NAMESPACE
+          optional: true
+    script: "set +x\nif [[ -n \"${GIT_USERNAME}\" ]] && [[ -n \"${GIT_PASSWORD}\" ]]; then\n    git clone \"$(echo $(params.git-url) | awk -F '://' '{print $1}')://${GIT_USERNAME}:${GIT_PASSWORD}@$(echo $(params.git-url) | awk -F '://' '{print $2}')\" $(params.source-dir)\nelse\n    git clone $(params.git-url) $(params.source-dir)\nfi\ncd $(params.source-dir)\ngit checkout $(params.git-revision)\n\n# Results\n# Defaults\necho -n \"$(params.git-url)\">$(results.git-url.path)\necho -n \"$(git rev-parse --verify HEAD)\">$(results.git-revision.path)\necho -n \"$(params.source-dir)\">$(results.source-dir.path)\necho -n \"$(params.app-namespace)\">$(results.app-namespace.path)\necho -n \"$(params.app-name)\">$(results.app-name.path)\necho -n \"$(params.deploy-ingress-type)\">$(results.deploy-ingress-type.path)\necho -n \"$(params.health-protocol)\">$(results.health-protocol.path)\necho -n \"$(params.health-endpoint)\">$(results.health-endpoint.path)\necho -n \"$(params.health-url)\">$(results.health-url.path)\n\
+      echo -n \"$(params.health-curl)\">$(results.health-curl.path)\necho -n \"$(params.tools-image)\">$(results.tools-image.path)\necho -n \"$(params.js-image)\">$(results.js-image.path)\necho -n \"$(params.ace-project)\">$(results.ace-project.path)\n\n\nREGISTRY_SERVER=\"$(params.image-server)\"\nREGISTRY_NAMESPACE=\"$(params.image-namespace)\"\nREGISTRY_REPOSITORY=\"$(params.image-repository)\"\nREGISTRY_TAG=\"$(params.image-tag)\"\n\nif [[ -n \"$(params.image-url)\" ]]; then\n  REGISTRY_SERVER_VALUE=$(echo \"$(params.image-url)\" | awk -F / '{print $1}')\n  if [[ -n \"${REGISTRY_SERVER_VALUE}\" ]]; then\n    REGISTRY_SERVER=\"${REGISTRY_SERVER_VALUE}\"\n  fi\n\n  REGISTRY_NAMESPACE_VALUE=$(echo \"$(params.image-url)\" | awk -F / '{print $2}')\n  if [[ -n \"${REGISTRY_NAMESPACE_VALUE}\" ]]; then\n    if [[ \"${REGISTRY_NAMESPACE_VALUE}\" = '$NAMESPACE' ]]; then\n      REGISTRY_NAMESPACE=${NAMESPACE}\n    else\n      REGISTRY_NAMESPACE=\"${REGISTRY_NAMESPACE_VALUE}\"\n    fi\n  fi\n\n\
+      \  REGISTRY_REPOSITORY_VALUE=$(echo \"$(params.image-url)\" | awk -F / '{print $3}' |  awk -F : '{print $1}')\n  if [[ -n \"${REGISTRY_REPOSITORY_VALUE}\" ]]; then\n    REGISTRY_REPOSITORY=\"${REGISTRY_REPOSITORY_VALUE}\"\n  fi\n\n  REGISTRY_TAG_VALUE=$(echo \"$(params.image-url)\" | awk -F / '{print $3}' | awk -F : '{print $2}')\n  if [[ -n \"${REGISTRY_TAG_VALUE}\" ]]; then\n    REGISTRY_TAG=\"${REGISTRY_TAG_VALUE}\"\n  fi\nfi\n\nif [[ -z \"${REGISTRY_SERVER}\" ]]; then\n  # Assume is internal\n  REGISTRY_SERVER=\"image-registry.openshift-image-registry.svc:5000\"\nfi\nif [[ -z \"${REGISTRY_NAMESPACE}\" ]]; then\n  # Assume current k8s namespace\n  REGISTRY_NAMESPACE=\"${NAMESPACE}\"\nfi\nif [[ -z \"${REGISTRY_REPOSITORY}\" ]]; then\n  # Assume repo dir is image repository/image-name\n  REGISTRY_REPOSITORY=\"$(basename $(echo -n $(git config --get remote.origin.url)) .git | tr '[:upper:]' '[:lower:]' | sed 's/_/-/g')\"\nfi\nif [[ -z \"${REGISTRY_TAG}\" ]]; then\n  # Assume short\
+      \ git commit revision\n  REGISTRY_TAG=\"$(git rev-parse --verify HEAD --short)\"\nfi\necho -n \"${REGISTRY_SERVER}\">$(results.image-server.path)\necho -n \"${REGISTRY_NAMESPACE}\">$(results.image-namespace.path)\necho -n \"${REGISTRY_REPOSITORY}\">$(results.image-repository.path)\necho -n \"${REGISTRY_TAG}\">$(results.image-tag.path)\necho -n \"${REGISTRY_SERVER}/${REGISTRY_NAMESPACE}/${REGISTRY_REPOSITORY}:${REGISTRY_TAG}\">$(results.image-url.path)\n\nif [[ -z \"$(params.app-namespace)\" ]]; then\n  # Assume current namespace\n  echo -n \"${NAMESPACE}\">$(results.app-namespace.path)\nfi\n\nif [[ -z \"$(params.app-name)\" ]]; then\n  # Assume image repository/name\n  echo -n \"${REGISTRY_REPOSITORY}\">$(results.app-name.path)\nfi\n\n\nif [[ -n \"$(params.image-release)\" ]]; then\n  REGISTRY_RELEASE_SERVER_VALUE=$(echo \"$(params.image-release)\" | awk -F / '{print $1}')\n  if [[ -n \"${REGISTRY_RELEASE_SERVER_VALUE}\" ]]; then\n    REGISTRY_RELEASE_SERVER=\"${REGISTRY_RELEASE_SERVER_VALUE}\"\
+      \n  fi\n\n  REGISTRY_RELEASE_NAMESPACE_VALUE=$(echo \"$(params.image-release)\" | awk -F / '{print $2}')\n  if [[ -n \"${REGISTRY_RELEASE_NAMESPACE_VALUE}\" ]]; then\n    if [[ \"${REGISTRY_RELEASE_NAMESPACE_VALUE}\" = '$NAMESPACE' ]]; then\n      REGISTRY_RELEASE_NAMESPACE=${REGISTRY_NAMESPACE}  # lab shim\n    else\n      REGISTRY_RELEASE_NAMESPACE=\"${REGISTRY_RELEASE_NAMESPACE_VALUE}\"\n    fi\n  elif [[ \"${REGISTRY_RELEASE_SERVER}\" = \"image-registry.openshift-image-registry.svc:5000\" ]]; then\n    REGISTRY_RELEASE_NAMESPACE=${REGISTRY_NAMESPACE}  # lab shim\n  fi\nfi\nif [[ -z \"${REGISTRY_RELEASE_NAMESPACE}\" ]]; then\n  # Assume current k8s namespace\n  REGISTRY_RELEASE_NAMESPACE=\"${REGISTRY_NAMESPACE}\"  # lab shim: 照參考環境，release 與 image 同 project\nfi\nif [[ -z \"${REGISTRY_RELEASE_SERVER}\" ]]; then\n  # Assume internal registry\n  REGISTRY_RELEASE_SERVER=\"image-registry.openshift-image-registry.svc:5000\"\nfi\nREGISTRY_RELEASE_URL=\"${REGISTRY_RELEASE_SERVER}/${REGISTRY_RELEASE_NAMESPACE}/${REGISTRY_REPOSITORY}\"\
+      \necho -n \"${REGISTRY_RELEASE_URL}\">$(results.image-release.path)\n\nPERFORM_SCAN=\"$(params.scan-image)\"\nPERFORM_SCAN_IBM=\"false\"\nPERFORM_SCAN_TRIVY=\"false\"\nif [[ \"${PERFORM_SCAN}\" == \"true\" ]]; then\n  echo \"User selected to perform container image scanning\"\n  if echo \"$REGISTRY_RELEASE_URL\" | grep 'icr.io'; then\n    echo \"Using IBM Container registry, enabling scanning using VA\"\n    PERFORM_SCAN_IBM=\"true\"\n  else\n    echo \"Not using IBM Container registry, enabling scanning using trivy\"\n    PERFORM_SCAN_TRIVY=\"true\"\n  fi\nfi\n\necho -n \"${PERFORM_SCAN}\">$(results.scan-image.path)\necho -n \"${PERFORM_SCAN_TRIVY}\">$(results.scan-trivy.path)\necho -n \"${PERFORM_SCAN_IBM}\">$(results.scan-ibm.path)\n\nif [[ -z \"$(params.ace-project)\" ]]; then\n  # Retrieve name of ACE Toolkit project\n  ACE_PROJECT=$(ls workspace || true)\n  echo -n \"${ACE_PROJECT}\">$(results.ace-project.path)\nfi\n\nPERFORM_LINT=\"$(params.lint-dockerfile)\"\necho -n \"${PERFORM_LINT}\"\
+      >$(results.dockerfile-lint.path)\n\nfor f in /tekton/results/*; do echo \"results.$(basename $f)=$(cat $f)\"; done\n\n# ---- lab shim: emit reference-env results ----\necho -n \"$(params.punch-no)\" > $(results.punch-no.path)\necho -n \"true\"  > $(results.is-image.path)\necho -n \"false\" > $(results.is-configmap.path)\necho -n \"$(params.app-source-folder)\" > $(results.app-source-folder.path)\necho -n \"$(params.app-namespace-addition)\" > $(results.app-namespace-addition.path)\necho -n \"$(params.image-namespace-addition)\" > $(results.image-namespace-addition.path)\necho -n \"$(cat $(results.image-server.path))/$(params.image-namespace-addition)/$(cat $(results.image-repository.path))\" > $(results.image-release-addition.path)\n"
+  workspaces:
+  - name: lab-workspace
+    optional: true

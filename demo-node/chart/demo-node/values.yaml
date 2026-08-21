@@ -1,0 +1,11 @@
+replicaCount: 1
+image:
+  repository: demo-node
+  tag: latest
+  pullPolicy: IfNotPresent
+service:
+  port: 8080
+ingress:
+  enabled: true
+route:
+  enabled: true

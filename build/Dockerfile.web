@@ -1,0 +1,27 @@
+FROM registry.access.redhat.com/ubi9/nodejs-20 AS deps
+USER 0
+WORKDIR /app
+COPY services/web/package.json services/web/yarn.lock ./
+COPY vendor/npm-packages /vendor/npm-packages
+COPY vendor/yarn-1.22.22.tgz /vendor/
+# image has no yarn/corepack; install vendored yarn offline, prefix /usr/local so it's on PATH
+RUN npm install -g --prefix /usr/local --no-audit --no-fund /vendor/yarn-1.22.22.tgz \
+ && yarn config set yarn-offline-mirror /vendor/npm-packages \
+ && yarn install --offline --production
+
+FROM registry.access.redhat.com/ubi9/nodejs-20 AS runtime
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY services/web/src/ ./src/
+ARG GIT_SHA=unknown
+ENV GIT_SHA=$GIT_SHA \
+    NODE_ENV=production \
+    npm_config_cache=/tmp/.npm \
+    HOME=/tmp
+LABEL org.opencontainers.image.revision=$GIT_SHA
+# UBI defaults to USER 1001; need root for the ownership fix, then drop back
+USER 0
+RUN chgrp -R 0 /app && chmod -R g=u /app
+USER 1001
+EXPOSE 8080
+CMD ["node", "src/server.js"]
