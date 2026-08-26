@@ -136,6 +136,10 @@ podman build -f build/Dockerfile.web -t web:offline .
 - [tkn pipeline start --showlog 會讓 Jenkins 永遠綠](https://ryangtr.github.io/2026/08/tkn-showlog-false-green/)
 - [OpenShift 上的 Tekton buildah 不需要 privileged：SCC、SETFCAP 與 vfs](https://ryangtr.github.io/2026/08/buildah-without-privileged-on-openshift/)
 - [用 CRC 在筆電上重現一條企業 OpenShift 交付鏈](https://ryangtr.github.io/2026/08/ocp-pipeline-lab-tour/)
+- [儀表板全綠，四件事還是錯的：OpenShift AI 驗收實錄](https://ryangtr.github.io/2026/08/four-green-lights-that-lie/) — 同一台 lab，換成 Open Data Hub + KServe
+- 全部文章：<https://ryangtr.github.io>
+
+相關 repo：[llm-from-scratch](https://github.com/ryanGTR/llm-from-scratch)（同一套交付鏈紀律套到模型上）　·　[supply-chain-trust](https://github.com/ryanGTR/supply-chain-trust)（簽章與信任鏈的書）
 
 ## 授權
 
